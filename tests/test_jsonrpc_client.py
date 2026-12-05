@@ -188,6 +188,7 @@ class TestJSONRPCClient:
             ({"code": "queue_full", "retry_after": -5}, "queue_full", None),
             ({"code": "queue_full", "retry_after": True}, "queue_full", None),
             ("Request deadline exceeded", "deadline_exceeded", None),
+            ({"code": "waf_challenge", "action": "captcha"}, "waf_challenge", None),
             ("PJSK API request failed (HTTP 500)", None, None),
             ({"code": "other", "retry_after": 1}, None, None),
             (None, None, None),
