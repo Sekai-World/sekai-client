@@ -277,6 +277,7 @@ def test_jp_en_auth_sets_fingerprint_headers_from_lease(monkeypatch):
         "deviceModel": "lease-device-model",
         "osVersion": "lease-os-version",
         "userAgent": "lease-user-agent",
+        "platform": "Android",
     }
     client.call_pjsk_api = Mock(
         return_value=_valid_auth_response(suiteMasterSplitPath=["master/a"])
@@ -295,6 +296,74 @@ def test_jp_en_auth_sets_fingerprint_headers_from_lease(monkeypatch):
         "put",
         {"credential": "cred"},
     )
+
+
+@pytest.mark.parametrize("lease_platform", [None, "iOS"])
+def test_jp_auth_keeps_static_device_for_lease_from_another_platform(
+    monkeypatch, lease_platform
+):
+    """A pre-Android (iOS) JP lease keeps its IDs but not its iOS device fields."""
+    from api_client import APIClient
+
+    client = APIClient(region="jp")
+    monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
+    original_headers = dict(client.headers)
+    client.account_info = {
+        "userId": "user",
+        "credential": "cred",
+        "signature": "sig",
+        "installId": "lease-install-id",
+        "xIf": "lease-if-id",
+        "xKc": "lease-kc-id",
+        "deviceModel": "iPad13,16",
+        "osVersion": "iPadOS 17.4",
+        "userAgent": "ProductName/169 CFNetwork/1494.0.7 Darwin/23.4.0",
+    }
+    if lease_platform is not None:
+        client.account_info["platform"] = lease_platform
+    client.call_pjsk_api = Mock(
+        return_value=_valid_auth_response(suiteMasterSplitPath=["master/a"])
+    )
+
+    client._authenticate()
+
+    assert client.headers["x-install-id"] == "lease-install-id"
+    assert client.headers["x-if"] == "lease-if-id"
+    assert client.headers["x-kc"] == "lease-kc-id"
+    assert client.headers["x-platform"] == "Android"
+    assert client.headers["x-devicemodel"] == original_headers["x-devicemodel"]
+    assert client.headers["x-operatingsystem"] == original_headers["x-operatingsystem"]
+    assert client.headers["user-agent"] == original_headers["user-agent"]
+    assert client.headers["user-agent"].startswith("UnityPlayer/2022.3.62f2 ")
+
+
+def test_en_auth_uses_lease_device_for_lease_without_platform(monkeypatch):
+    """EN still registers as iOS, so a lease without a platform keeps its device."""
+    from api_client import APIClient
+
+    client = APIClient(region="en")
+    monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
+    client.account_info = {
+        "userId": "user",
+        "credential": "cred",
+        "signature": "sig",
+        "installId": "lease-install-id",
+        "xIf": "lease-if-id",
+        "xKc": "lease-kc-id",
+        "deviceModel": "lease-device-model",
+        "osVersion": "lease-os-version",
+        "userAgent": "lease-user-agent",
+    }
+    client.call_pjsk_api = Mock(
+        return_value=_valid_auth_response(suiteMasterSplitPath=["master/a"])
+    )
+
+    client._authenticate()
+
+    assert client.headers["x-platform"] == "iOS"
+    assert client.headers["x-devicemodel"] == "lease-device-model"
+    assert client.headers["x-operatingsystem"] == "lease-os-version"
+    assert client.headers["user-agent"] == "lease-user-agent"
 
 
 def test_jp_en_auth_without_lease_fingerprint_keeps_static_headers(monkeypatch):

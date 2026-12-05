@@ -48,6 +48,8 @@ def credential_to_account_info(
                     "userAgent": credential.user_agent,
                 }
             )
+            if credential.platform:
+                info["platform"] = credential.platform
         return info
     tw_kr_info: dict[str, object] = {
         "loginInfo": {"accessToken": credential.access_token},
