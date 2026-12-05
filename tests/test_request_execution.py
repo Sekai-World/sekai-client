@@ -227,6 +227,10 @@ def test_waf_challenge_action_requires_405():
         (202, "X-Amzn-Waf-Action", "  Challenge \t"),
         (200, "x-amzn-waf-action", "CHALLENGE"),
         (403, "x-amzn-waf-action", "challenge"),
+        (302, "x-amzn-waf-action", "challenge"),
+        (429, "x-amzn-waf-action", "challenge"),
+        (503, "x-amzn-waf-action", "challenge"),
+        (202, "x-amzn-waf-action", "challenge, challenge"),
     ],
 )
 def test_executor_raises_silent_waf_challenge_at_any_status(
@@ -257,6 +261,7 @@ def test_executor_raises_silent_waf_challenge_at_any_status(
         )
 
     assert raised.value.action == "challenge"
+    assert raised.value.status_code == status_code
     send.assert_called_once()
     recovery.assert_not_called()
     wait.assert_not_called()

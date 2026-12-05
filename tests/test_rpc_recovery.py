@@ -77,3 +77,17 @@ def test_other_jsonrpc_error_kind_still_recovers_once():
         call("ensure_ready"),
         call("version_info"),
     ]
+
+
+def test_waf_challenge_on_the_retry_after_recovery_keeps_its_kind():
+    client = Mock()
+    challenge = JSONRPCError(
+        "JSON-RPC error (code=-32603)", code=-32603, kind="waf_challenge"
+    )
+    client.request.side_effect = [RuntimeError("rpc"), {"ready": True}, challenge]
+
+    with pytest.raises(JSONRPCError) as raised:
+        request_with_recovery(client, "event_rank", [1])
+
+    assert raised.value is challenge
+    assert client.request.call_count == 3

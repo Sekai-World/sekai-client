@@ -42,6 +42,7 @@ class WafChallengeError(RuntimeError):
             f"(HTTP {status_code}, action={action})"
         )
         self.action = action
+        self.status_code = status_code
 
 
 def waf_challenge_action(response: requests.Response | None) -> str | None:
@@ -56,7 +57,8 @@ def waf_challenge_action(response: requests.Response | None) -> str | None:
     for name, value in headers.items():
         if name.lower() != WAF_ACTION_HEADER:
             continue
-        action = str(value).strip().lower()
+        # requests joins repeated headers with ", "; AWS sends one value.
+        action = str(value).split(",", 1)[0].strip().lower()
         if action == WAF_SILENT_CHALLENGE_ACTION:
             return action
         if (

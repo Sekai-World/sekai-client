@@ -10,6 +10,10 @@ from utils.jsonrpc_client import ERROR_KIND_WAF_CHALLENGE, JSONRPCError
 _OMITTED = object()
 
 
+def _is_waf_challenge(error: Exception) -> bool:
+    return isinstance(error, JSONRPCError) and error.kind == ERROR_KIND_WAF_CHALLENGE
+
+
 def request_with_recovery(
     client: Any,
     method: str,
@@ -30,10 +34,9 @@ def request_with_recovery(
     try:
         return request()
     except Exception as error:
-        if method == "ensure_ready":
-            raise
-        if isinstance(error, JSONRPCError) and error.kind == ERROR_KIND_WAF_CHALLENGE:
-            # Recovery cannot solve an AWS WAF challenge; a retry would repeat it.
+        # Never recover recovery itself. Recovery cannot solve an AWS WAF
+        # challenge either, and a retry would only repeat it.
+        if method == "ensure_ready" or _is_waf_challenge(error):
             raise
         if log_warning is not None:
             log_warning("RPC method failed; recovering method=%s", method)
@@ -50,6 +53,8 @@ def request_with_recovery(
         try:
             return request()
         except Exception as error:
+            if _is_waf_challenge(error):
+                raise
             raise RuntimeError(
                 "RPC method failed after shared-client recovery"
             ) from error
