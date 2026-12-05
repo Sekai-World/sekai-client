@@ -354,6 +354,10 @@ def test_jp_en_auth_resets_fingerprint_headers_after_legacy_account(monkeypatch)
     assert client.headers["x-devicemodel"] == original_headers["x-devicemodel"]
     assert client.headers["x-operatingsystem"] == original_headers["x-operatingsystem"]
     assert client.headers["user-agent"] == original_headers["user-agent"]
+    assert client.headers["x-platform"] == "Android"
+    assert client.headers["x-devicemodel"] == "Google Pixel 7 Pro"
+    assert client.headers["x-operatingsystem"] == "Android OS 14 / API-34"
+    assert client.headers["user-agent"].startswith("UnityPlayer/2022.3.62f2 ")
     client.call_pjsk_api.assert_called_with(
         "/user/legacy-user/auth?refreshUpdatedResources=False",
         "put",

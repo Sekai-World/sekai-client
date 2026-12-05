@@ -18,7 +18,8 @@ EN_FALLBACK_VERSION_INFO = {
 
 initial_api_headers = {
     "jp": {
-        "x-devicemodel": "iPad13,16",
+        # Android 7.1.1 client: Unity SystemInfo.deviceModel/operatingSystem.
+        "x-devicemodel": "Google Pixel 7 Pro",
         "x-app-hash": getenv("APP_HASH", JP_FALLBACK_VERSION_INFO["appHash"]),
         "x-app-version": getenv("APP_VER", JP_FALLBACK_VERSION_INFO["appVersion"]),
         "x-asset-version": getenv(
@@ -28,19 +29,21 @@ initial_api_headers = {
         "x-if": "0b8db587-9eae-4569-8cd7-8335c8ceba9a",
         "x-install-id": "e5b245d2-e157-4664-b1b4-af881730d9c7",
         "x-kc": "a26272b1-1d9c-4c05-956c-7538b64eb451",
-        "x-operatingsystem": "iPadOS 17.4",
-        "x-platform": "iOS",
-        "x-unity-version": "2020.3.32f1",
+        "x-operatingsystem": "Android OS 14 / API-34",
+        "x-platform": "Android",
+        "x-unity-version": "2022.3.62f2",
         # Adjust ID sentinel sent by the 7.1.1 client before an ID is issued.
         "x-ai": "adjust-unissued",
         "x-ma": "",
         "x-ga": "",
         # 7.1.1 sends the AWS WAF CAPTCHA token, or "none" when it has none.
         "x-aws-waf-token": "none",
-        "user-agent": "ProductName/169 CFNetwork/1494.0.7 Darwin/23.4.0",
+        # Unity's Android network stack; it sends no accept-language.
+        "user-agent": (
+            "UnityPlayer/2022.3.62f2 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)"
+        ),
         "accept": "application/octet-stream",
-        "accept-encoding": "gzip, deflate, br",
-        "accept-language": "zh-cn",
+        "accept-encoding": "deflate, gzip",
         "content-type": "application/octet-stream",
     },
     "tw": {

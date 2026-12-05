@@ -8,11 +8,16 @@ import jwt
 
 from accounts.models import AccountCredential, AccountRegion, JpEnCredential
 from game_auth import AuthenticationTransport, GameAuthenticationService
+from utils.constants import initial_api_headers
 
-REGISTRATION_PAYLOAD = {
-    "platform": "iOS",
-    "deviceModel": "iPad13,16",
-    "operatingSystem": "iPadOS 17.4",
+# Register with the same device identity the region's static headers present.
+REGISTRATION_PAYLOADS = {
+    region: {
+        "platform": initial_api_headers[region.value]["x-platform"],
+        "deviceModel": initial_api_headers[region.value]["x-devicemodel"],
+        "operatingSystem": initial_api_headers[region.value]["x-operatingsystem"],
+    }
+    for region in (AccountRegion.JP, AccountRegion.EN)
 }
 
 
@@ -40,7 +45,7 @@ class AccountRegistrationAdapter:
             raise ValueError("Local game registration supports only jp and en")
 
         response = self._transport.call_pjsk_api(
-            "/user", "post", dict(REGISTRATION_PAYLOAD)
+            "/user", "post", dict(REGISTRATION_PAYLOADS[region])
         )
         if not isinstance(response, dict):
             raise ValueError("Invalid account registration response")
