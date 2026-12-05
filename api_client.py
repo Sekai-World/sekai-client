@@ -1066,7 +1066,8 @@ class APIClient:
         Raises:
             RuntimeError: If API call fails after all retries
             WafChallengeError: (a ``RuntimeError``) on an AWS WAF challenge
-                (HTTP 405 with ``x-amzn-waf-action``); never retried or recovered
+                (HTTP 405 with ``x-amzn-waf-action`` captcha/verify, or
+                ``challenge`` at any status); never retried or recovered
             ValueError: If body type is not str or dict
         """
         if self.rate_limited:
