@@ -302,3 +302,34 @@ def test_waf_challenge_action_detects_silent_challenge_at_any_status():
         response = _response(status_code)
         response.headers = {"x-amzn-waf-action": " challenge "}
         assert waf_challenge_action(response) == "challenge"
+
+
+def test_non_get_never_policy_raises_waf_challenge_without_retry():
+    challenged = _response(405)
+    challenged.headers = {"x-amzn-waf-action": "captcha"}
+    encrypt = Mock(return_value=b"encrypted")
+    send = Mock(return_value=challenged)
+    recovery = Mock(return_value=True)
+    wait = Mock()
+
+    with pytest.raises(WafChallengeError, match="action=captcha") as raised:
+        execute_request(
+            "/user",
+            "post",
+            {"platform": "placeholder"},
+            RetryPolicy.NEVER,
+            max_retries=3,
+            logger=Mock(),
+            encrypt_request_body=encrypt,
+            send_request=send,
+            decrypt_response=Mock(return_value=None),
+            recovery_handler=recovery,
+            wait_for_retry=wait,
+        )
+
+    assert raised.value.action == "captcha"
+    encrypt.assert_called_once_with("post", {"platform": "placeholder"})
+    send.assert_called_once()
+    assert send.call_args.args[:2] == ("/user", "post")
+    recovery.assert_not_called()
+    wait.assert_not_called()
