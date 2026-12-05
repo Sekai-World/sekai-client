@@ -24,6 +24,60 @@ type RecoveryHandler = Callable[[requests.Response | None, Any], bool]
 type RetryWaiter = Callable[[requests.Response | None, int], None]
 
 
+WAF_ACTION_HEADER = "x-amzn-waf-action"
+WAF_CHALLENGE_ACTIONS = frozenset({"captcha", "verify"})
+WAF_CHALLENGE_STATUS_CODE = 405
+
+
+class WafChallengeError(RuntimeError):
+    """The upstream AWS WAF demanded an interactive challenge (never retried)."""
+
+    def __init__(self, action: str) -> None:
+        super().__init__(
+            f"PJSK API request blocked by AWS WAF challenge "
+            f"(HTTP {WAF_CHALLENGE_STATUS_CODE}, action={action})"
+        )
+        self.action = action
+
+
+def waf_challenge_action(response: requests.Response | None) -> str | None:
+    """Return the WAF challenge action of a 405 response, or ``None``."""
+    if response is None or response.status_code != WAF_CHALLENGE_STATUS_CODE:
+        return None
+    for name, value in response.headers.items():
+        if name.lower() != WAF_ACTION_HEADER:
+            continue
+        action = str(value).strip().lower()
+        if action in WAF_CHALLENGE_ACTIONS:
+            return action
+    return None
+
+
+def _raise_for_waf_challenge(
+    response: requests.Response | None,
+    endpoint: str,
+    method: str,
+    logger: logging.Logger,
+) -> None:
+    """Fail fast on a WAF challenge before any retry or recovery handling.
+
+    Solving the challenge needs a CAPTCHA token this client cannot obtain, so
+    retries, cookie refreshes or re-authentication would only repeat it.
+    """
+    action = waf_challenge_action(response)
+    if action is None:
+        return
+    logger.error(
+        "Request PJSK api blocked by WAF challenge, endpoint=%s, method=%s, "
+        "status=%s, waf_action=%s",
+        endpoint,
+        method,
+        WAF_CHALLENGE_STATUS_CODE,
+        action,
+    )
+    raise WafChallengeError(action) from None
+
+
 class RetryPolicy(StrEnum):
     """Whether a logical request may be repeated safely."""
 
@@ -147,6 +201,7 @@ def execute_request(
                     # path sanitized if the payload is absent or malformed.
                     response_data = None
 
+            _raise_for_waf_challenge(response, endpoint, method, logger)
             status_code = response.status_code if response is not None else "unknown"
             logger.error(
                 "Request PJSK api error, endpoint=%s, method=%s, body=%s, status=%s",

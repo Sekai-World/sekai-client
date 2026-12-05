@@ -12,6 +12,7 @@ import utils.constants as constants
 from api_client import APIClient, RetryPolicy
 from game_auth import AuthenticationResult
 from utils.constants import EN_FALLBACK_VERSION_INFO, JP_FALLBACK_VERSION_INFO
+from utils.request_execution import WafChallengeError
 
 
 def test_tw_initialization_does_not_require_environment_device_id(monkeypatch):
@@ -63,6 +64,34 @@ def test_kr_header_profile_matches_tw_6_4_profile():
     assert set(client.headers) == expected_header_names
     assert client.headers["cookie"] == ""
     assert client.headers["x-platform"] == "Android"
+
+
+def test_jp_headers_send_waf_token_placeholder_and_unissued_adjust_id(monkeypatch):
+    client = APIClient(region="jp")
+    success = Mock(status_code=200, headers={}, content=b"")
+    success.raise_for_status.return_value = None
+    request = Mock(return_value=success)
+    monkeypatch.setattr(requests, "request", request)
+
+    assert client.call_pjsk_api("/system") is None
+
+    sent_headers = request.call_args.kwargs["headers"]
+    assert sent_headers["x-aws-waf-token"] == "none"
+    assert sent_headers["x-ai"] == "adjust-unissued"
+    assert sent_headers["x-ma"] == ""
+    assert sent_headers["x-ga"] == ""
+    assert sent_headers["x-platform"] == "iOS"
+
+
+def test_non_jp_headers_do_not_send_waf_token():
+    for region in ("en", "tw", "kr"):
+        assert "x-aws-waf-token" not in APIClient(region=region).headers
+    en_headers = APIClient(region="en").headers
+    assert (en_headers["x-ai"], en_headers["x-ma"], en_headers["x-ga"]) == (
+        "",
+        "",
+        "",
+    )
 
 
 def test_tw_app_hash_is_loaded_at_import_and_sent_with_android_platform(monkeypatch):
@@ -1260,6 +1289,75 @@ def test_non_transient_get_400_is_not_retried(monkeypatch):
         client.call_pjsk_api("/system")
 
     assert request.call_count == 1
+
+
+@pytest.mark.parametrize("action", ["captcha", " Verify "])
+def test_jp_waf_challenge_fails_fast_without_cookie_or_session_recovery(
+    monkeypatch, action
+):
+    client = APIClient(region="jp")
+    client.account_info = {"userId": "user"}
+    challenged = Mock(
+        status_code=405,
+        headers={"X-Amzn-Waf-Action": action, "content-type": "text/html"},
+        content=b"",
+    )
+    challenged.raise_for_status.side_effect = requests.HTTPError(response=challenged)
+    request = Mock(return_value=challenged)
+    sleep_mock = Mock()
+    client.init_cookie = Mock()
+    client.login = Mock()
+    client._update_version_after_426 = Mock()
+    monkeypatch.setattr(requests, "request", request)
+    monkeypatch.setattr(api_client, "sleep", sleep_mock)
+
+    with pytest.raises(WafChallengeError, match=r"HTTP 405, action=") as raised:
+        client.call_pjsk_api("/system")
+
+    assert raised.value.action == action.strip().lower()
+    assert request.call_count == 1
+    sleep_mock.assert_not_called()
+    client.init_cookie.assert_not_called()
+    client.login.assert_not_called()
+    client._update_version_after_426.assert_not_called()
+    assert client.rate_limited is False
+
+
+def test_get_405_without_waf_header_keeps_generic_failure(monkeypatch):
+    client = APIClient(region="jp")
+    client.init_cookie = Mock()
+    response = Mock(status_code=405, headers={}, content=b"")
+    response.raise_for_status.side_effect = requests.HTTPError(response=response)
+    request = Mock(return_value=response)
+    monkeypatch.setattr(requests, "request", request)
+    monkeypatch.setattr(api_client, "sleep", Mock())
+
+    with pytest.raises(RuntimeError, match=r"HTTP 405\)") as raised:
+        client.call_pjsk_api("/system")
+
+    assert not isinstance(raised.value, WafChallengeError)
+    assert request.call_count == 1
+    client.init_cookie.assert_not_called()
+
+
+def test_exhausted_get_429_is_not_reported_as_waf_challenge(monkeypatch):
+    client = APIClient(region="jp")
+    limited = Mock(
+        status_code=429,
+        headers={"Retry-After": "0", "x-amzn-waf-action": "captcha"},
+        content=b"",
+    )
+    limited.raise_for_status.side_effect = requests.HTTPError(response=limited)
+    request = Mock(return_value=limited)
+    monkeypatch.setattr(requests, "request", request)
+    monkeypatch.setattr(api_client, "sleep", Mock())
+
+    with pytest.raises(RuntimeError, match=r"HTTP 429") as raised:
+        client.call_pjsk_api("/system")
+
+    assert not isinstance(raised.value, WafChallengeError)
+    assert request.call_count == api_client.Config.MAX_API_RETRIES + 1
+    assert client.rate_limited is False
 
 
 def test_jp_session_error_reauthenticates_instead_of_refreshing_cookie():
