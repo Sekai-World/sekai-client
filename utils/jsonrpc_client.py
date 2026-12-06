@@ -25,6 +25,7 @@ INTERNAL_RPC_TIMEOUT_HEADER = "x-internal-rpc-timeout-ms"
 # Everything else about an upstream error (message, data) stays hidden.
 ERROR_KIND_QUEUE_FULL = "queue_full"
 ERROR_KIND_DEADLINE_EXCEEDED = "deadline_exceeded"
+ERROR_KIND_WAF_CHALLENGE = "waf_challenge"
 _DEADLINE_EXCEEDED_DATA = "Request deadline exceeded"
 _MAX_RETRY_AFTER_SECONDS = 3600.0
 
@@ -72,6 +73,8 @@ def _classify_error_data(data: Any) -> tuple[str | None, float | None]:
         ):
             return ERROR_KIND_QUEUE_FULL, float(retry_after)
         return ERROR_KIND_QUEUE_FULL, None
+    if isinstance(data, dict) and data.get("code") == ERROR_KIND_WAF_CHALLENGE:
+        return ERROR_KIND_WAF_CHALLENGE, None
     return None, None
 
 

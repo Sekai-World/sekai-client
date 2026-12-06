@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from utils.jsonrpc_client import ERROR_KIND_WAF_CHALLENGE, JSONRPCError
+
 _OMITTED = object()
+
+
+def _is_waf_challenge(error: Exception) -> bool:
+    return isinstance(error, JSONRPCError) and error.kind == ERROR_KIND_WAF_CHALLENGE
 
 
 def request_with_recovery(
@@ -15,7 +21,10 @@ def request_with_recovery(
     *,
     log_warning: Callable[[str, Any], Any] | None = None,
 ) -> Any:
-    """Retry one failed call after one shared-client readiness recovery."""
+    """Retry one failed call after one shared-client readiness recovery.
+
+    An AWS WAF challenge is re-raised without recovery or a retry.
+    """
 
     def request() -> Any:
         if params is _OMITTED:
@@ -24,8 +33,10 @@ def request_with_recovery(
 
     try:
         return request()
-    except Exception:
-        if method == "ensure_ready":
+    except Exception as error:
+        # Never recover recovery itself. Recovery cannot solve an AWS WAF
+        # challenge either, and a retry would only repeat it.
+        if method == "ensure_ready" or _is_waf_challenge(error):
             raise
         if log_warning is not None:
             log_warning("RPC method failed; recovering method=%s", method)
@@ -42,6 +53,8 @@ def request_with_recovery(
         try:
             return request()
         except Exception as error:
+            if _is_waf_challenge(error):
+                raise
             raise RuntimeError(
                 "RPC method failed after shared-client recovery"
             ) from error

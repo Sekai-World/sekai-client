@@ -64,8 +64,13 @@ from utils.deadline import (
     reset_current_deadline,
     set_current_deadline,
 )
-from utils.jsonrpc_client import INTERNAL_RPC_TIMEOUT_HEADER, INTERNAL_RPC_TOKEN_HEADER
+from utils.jsonrpc_client import (
+    ERROR_KIND_WAF_CHALLENGE,
+    INTERNAL_RPC_TIMEOUT_HEADER,
+    INTERNAL_RPC_TOKEN_HEADER,
+)
 from utils.redaction import redact_structure, redact_text
+from utils.request_execution import WafChallengeError
 from utils.task_queue import (
     QueuedJob,
     WorkerFailure,
@@ -323,6 +328,11 @@ def get_answer(response_queue: queue.Queue[Any]) -> Any | JSONRPCInternalError:
 
     if isinstance(res, WorkerFailure):
         raise res.error
+    elif isinstance(res, WafChallengeError):
+        # A stable marker lets JSON-RPC callers skip recovery and retries.
+        return JSONRPCInternalError(
+            data={"code": ERROR_KIND_WAF_CHALLENGE, "action": res.action}
+        )
     elif isinstance(res, RuntimeError):
         err_data = str(res)
         if len(res.args) > 1:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
@@ -27,28 +27,44 @@ type RetryWaiter = Callable[[requests.Response | None, int], None]
 WAF_ACTION_HEADER = "x-amzn-waf-action"
 WAF_CHALLENGE_ACTIONS = frozenset({"captcha", "verify"})
 WAF_CHALLENGE_STATUS_CODE = 405
+# The silent browser Challenge action; AWS WAF answers it with HTTP 202.
+WAF_SILENT_CHALLENGE_ACTION = "challenge"
 
 
 class WafChallengeError(RuntimeError):
-    """The upstream AWS WAF demanded an interactive challenge (never retried)."""
+    """The upstream AWS WAF demanded a challenge (never retried)."""
 
-    def __init__(self, action: str) -> None:
+    def __init__(
+        self, action: str, status_code: int = WAF_CHALLENGE_STATUS_CODE
+    ) -> None:
         super().__init__(
             f"PJSK API request blocked by AWS WAF challenge "
-            f"(HTTP {WAF_CHALLENGE_STATUS_CODE}, action={action})"
+            f"(HTTP {status_code}, action={action})"
         )
         self.action = action
+        self.status_code = status_code
 
 
 def waf_challenge_action(response: requests.Response | None) -> str | None:
-    """Return the WAF challenge action of a 405 response, or ``None``."""
-    if response is None or response.status_code != WAF_CHALLENGE_STATUS_CODE:
+    """Return the WAF challenge action of a response, or ``None``.
+
+    ``challenge`` counts at any status, including 2xx; ``captcha`` and
+    ``verify`` count only on HTTP 405.
+    """
+    headers = getattr(response, "headers", None)
+    if response is None or not isinstance(headers, Mapping):
         return None
-    for name, value in response.headers.items():
+    for name, value in headers.items():
         if name.lower() != WAF_ACTION_HEADER:
             continue
-        action = str(value).strip().lower()
-        if action in WAF_CHALLENGE_ACTIONS:
+        # requests joins repeated headers with ", "; AWS sends one value.
+        action = str(value).split(",", 1)[0].strip().lower()
+        if action == WAF_SILENT_CHALLENGE_ACTION:
+            return action
+        if (
+            response.status_code == WAF_CHALLENGE_STATUS_CODE
+            and action in WAF_CHALLENGE_ACTIONS
+        ):
             return action
     return None
 
@@ -61,21 +77,21 @@ def _raise_for_waf_challenge(
 ) -> None:
     """Fail fast on a WAF challenge before any retry or recovery handling.
 
-    Solving the challenge needs a CAPTCHA token this client cannot obtain, so
+    Solving the challenge needs a token this client cannot obtain, so
     retries, cookie refreshes or re-authentication would only repeat it.
     """
     action = waf_challenge_action(response)
-    if action is None:
+    if response is None or action is None:
         return
     logger.error(
         "Request PJSK api blocked by WAF challenge, endpoint=%s, method=%s, "
         "status=%s, waf_action=%s",
         endpoint,
         method,
-        WAF_CHALLENGE_STATUS_CODE,
+        response.status_code,
         action,
     )
-    raise WafChallengeError(action) from None
+    raise WafChallengeError(action, response.status_code) from None
 
 
 class RetryPolicy(StrEnum):
@@ -186,6 +202,7 @@ def execute_request(
             response.raise_for_status()
             if not 200 <= response.status_code < 300:
                 raise requests.HTTPError(response=response)
+            _raise_for_waf_challenge(response, endpoint, method, logger)
             response_data = decrypt_response(response)
             return response_data
         except requests.HTTPError:

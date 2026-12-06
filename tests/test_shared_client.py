@@ -36,6 +36,9 @@ from utils.deadline import (
     reset_current_deadline,
     set_current_deadline,
 )
+from utils.jsonrpc_client import JSONRPCClient, JSONRPCError
+from utils.request_execution import WafChallengeError
+from utils.rpc_recovery import request_with_recovery
 
 
 @pytest.fixture
@@ -469,6 +472,75 @@ def test_rpc_worker_error_is_returned_as_jsonrpc_error(monkeypatch, reset_lifecy
     assert response.status_code == 200
     assert response.json["error"]["code"] == JSONRPCInternalError.CODE
     assert response.json["error"]["data"] == "request failed"
+
+
+@pytest.mark.parametrize("action", ["captcha", "challenge"])
+def test_rpc_waf_challenge_is_returned_with_stable_marker(
+    monkeypatch, reset_lifecycle, action
+):
+    client = Mock()
+    with shared_client._lifecycle.lock:
+        shared_client._lifecycle.client = client
+        shared_client._publish_snapshot_locked()
+    monkeypatch.setattr(shared_client, "start_scheduler", lambda: None)
+    monkeypatch.setattr(shared_client.Config, "get_internal_rpc_token", lambda: "tok")
+    monkeypatch.setattr(
+        shared_client.Config, "allow_insecure_internal_rpc", lambda: False
+    )
+
+    response_queue = queue.Queue()
+    response_queue.put(WafChallengeError(action, 202))
+    monkeypatch.setattr(
+        shared_client, "enqueue_job", lambda job: (response_queue, None)
+    )
+
+    response = shared_client.app.test_client().post(
+        "/",
+        json={"jsonrpc": "2.0", "method": "fetch_system_data", "id": 1},
+        headers={"x-internal-rpc-token": "tok"},
+    )
+
+    assert response.status_code == 200
+    assert response.json["error"]["code"] == JSONRPCInternalError.CODE
+    assert response.json["error"]["data"] == {
+        "code": "waf_challenge",
+        "action": action,
+    }
+
+
+def test_rpc_waf_challenge_reaches_recovery_caller_without_retry(
+    monkeypatch, reset_lifecycle
+):
+    with shared_client._lifecycle.lock:
+        shared_client._lifecycle.client = Mock()
+        shared_client._publish_snapshot_locked()
+    monkeypatch.setattr(shared_client, "start_scheduler", lambda: None)
+    monkeypatch.setattr(shared_client.Config, "get_internal_rpc_token", lambda: "tok")
+    monkeypatch.setattr(
+        shared_client.Config, "allow_insecure_internal_rpc", lambda: False
+    )
+    response_queue = queue.Queue()
+    response_queue.put(WafChallengeError("challenge", 202))
+    enqueued = Mock(return_value=(response_queue, None))
+    monkeypatch.setattr(shared_client, "enqueue_job", enqueued)
+    test_client = shared_client.app.test_client()
+    methods = []
+
+    def post(url, *, json, headers, timeout, allow_redirects):
+        methods.append(json["method"])
+        response = test_client.post("/", json=json, headers=headers)
+        return Mock(status_code=response.status_code, json=lambda: response.json)
+
+    rpc_client = JSONRPCClient(
+        "http://localhost:1/", transport=Mock(post=Mock(side_effect=post))
+    )
+
+    with pytest.raises(JSONRPCError) as raised:
+        request_with_recovery(rpc_client, "fetch_system_data")
+
+    assert raised.value.kind == "waf_challenge"
+    assert methods == ["fetch_system_data"]
+    enqueued.assert_called_once()
 
 
 def test_already_logged_in_returns_cache_without_relogin(monkeypatch, logged_in_client):

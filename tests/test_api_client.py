@@ -936,6 +936,19 @@ def test_tw_kr_426_fallback_synchronizes_app_version(monkeypatch):
     )
 
 
+def test_tw_kr_426_system_refresh_propagates_waf_challenge(monkeypatch):
+    """A WAF challenge on the probe is not swallowed as a best-effort failure."""
+    client = APIClient(region="kr")
+    monkeypatch.setattr(
+        client, "call_pjsk_api", Mock(side_effect=WafChallengeError("challenge", 202))
+    )
+
+    with pytest.raises(WafChallengeError):
+        client._refresh_tw_kr_asset_data_versions()
+
+    assert client._refreshing_426_system is False
+
+
 def test_tw_kr_426_system_refresh_is_reentry_guarded(monkeypatch):
     """The system probe must not recurse if re-entered during 426 recovery."""
     client = APIClient(region="kr")
@@ -1345,6 +1358,30 @@ def test_jp_waf_challenge_fails_fast_without_cookie_or_session_recovery(
     client.login.assert_not_called()
     client._update_version_after_426.assert_not_called()
     assert client.rate_limited is False
+
+
+def test_jp_silent_waf_challenge_raises_instead_of_returning_none(monkeypatch):
+    client = APIClient(region="jp")
+    client.account_info = {"userId": "user"}
+    challenged = requests.Response()
+    challenged.status_code = 202
+    challenged.headers["X-Amzn-Waf-Action"] = "challenge"
+    challenged.headers["content-type"] = "text/html"
+    challenged._content = b"<html></html>"
+    request = Mock(return_value=challenged)
+    sleep_mock = Mock()
+    client.init_cookie = Mock()
+    client.login = Mock()
+    monkeypatch.setattr(requests, "request", request)
+    monkeypatch.setattr(api_client, "sleep", sleep_mock)
+
+    with pytest.raises(WafChallengeError, match=r"HTTP 202, action=challenge"):
+        client.call_pjsk_api("/system")
+
+    assert request.call_count == 1
+    sleep_mock.assert_not_called()
+    client.init_cookie.assert_not_called()
+    client.login.assert_not_called()
 
 
 def test_get_405_without_waf_header_keeps_generic_failure(monkeypatch):

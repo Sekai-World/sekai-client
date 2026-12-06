@@ -61,6 +61,7 @@ from utils.get_app_ver import (
 from utils.request_execution import (
     APIResponse,
     RetryPolicy,
+    WafChallengeError,
     execute_request,
 )
 from utils.request_execution import (
@@ -365,6 +366,9 @@ class APIClient:
                     bypass_error_recovery=True,
                 )
                 system_data = validate_system_data(system_data)
+            except WafChallengeError:
+                # A challenge is never best-effort: retrying only repeats it.
+                raise
             except Exception as error:  # noqa: BLE001 - best-effort refresh
                 self.logger.warning(
                     "TW/KR system data fetch failed during 426 recovery: %s", error
@@ -1066,7 +1070,8 @@ class APIClient:
         Raises:
             RuntimeError: If API call fails after all retries
             WafChallengeError: (a ``RuntimeError``) on an AWS WAF challenge
-                (HTTP 405 with ``x-amzn-waf-action``); never retried or recovered
+                (HTTP 405 with ``x-amzn-waf-action`` captcha/verify, or
+                ``challenge`` at any status); never retried or recovered
             ValueError: If body type is not str or dict
         """
         if self.rate_limited:
