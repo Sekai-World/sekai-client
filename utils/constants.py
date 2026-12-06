@@ -31,9 +31,12 @@ initial_api_headers = {
         "x-operatingsystem": "iPadOS 17.4",
         "x-platform": "iOS",
         "x-unity-version": "2020.3.32f1",
-        "x-ai": "",
+        # Adjust ID sentinel sent by the 7.1.1 client before an ID is issued.
+        "x-ai": "adjust-unissued",
         "x-ma": "",
         "x-ga": "",
+        # 7.1.1 sends the AWS WAF CAPTCHA token, or "none" when it has none.
+        "x-aws-waf-token": "none",
         "user-agent": "ProductName/169 CFNetwork/1494.0.7 Darwin/23.4.0",
         "accept": "application/octet-stream",
         "accept-encoding": "gzip, deflate, br",

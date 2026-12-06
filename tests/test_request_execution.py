@@ -5,7 +5,12 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from utils.request_execution import RetryPolicy, execute_request
+from utils.request_execution import (
+    RetryPolicy,
+    WafChallengeError,
+    execute_request,
+    waf_challenge_action,
+)
 
 
 def _response(status_code: int) -> Mock:
@@ -141,3 +146,75 @@ def test_executor_sanitizes_error_when_error_payload_decoding_fails():
     decrypt.assert_called_once_with(rejected)
     recovery.assert_called_once_with(rejected, None)
     send.assert_called_once()
+
+
+def _execute_get(send: Mock, recovery: Mock, wait: Mock) -> None:
+    execute_request(
+        "/logical-request",
+        "get",
+        "",
+        RetryPolicy.IDEMPOTENT,
+        max_retries=3,
+        logger=Mock(),
+        encrypt_request_body=Mock(return_value=None),
+        send_request=send,
+        decrypt_response=Mock(return_value=None),
+        recovery_handler=recovery,
+        wait_for_retry=wait,
+    )
+
+
+@pytest.mark.parametrize(
+    ("header_name", "header_value", "action"),
+    [
+        ("x-amzn-waf-action", "captcha", "captcha"),
+        ("x-amzn-waf-action", "verify", "verify"),
+        ("X-Amzn-Waf-Action", "  CAPTCHA \t", "captcha"),
+        ("X-AMZN-WAF-ACTION", " Verify", "verify"),
+    ],
+)
+def test_executor_raises_waf_challenge_without_recovery_or_retry(
+    header_name, header_value, action
+):
+    challenged = _response(405)
+    challenged.headers = {header_name: header_value}
+    send = Mock(return_value=challenged)
+    recovery = Mock(return_value=True)
+    wait = Mock()
+
+    with pytest.raises(WafChallengeError, match=f"action={action}") as raised:
+        _execute_get(send, recovery, wait)
+
+    assert isinstance(raised.value, RuntimeError)
+    assert raised.value.action == action
+    send.assert_called_once()
+    recovery.assert_not_called()
+    wait.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"x-amzn-waf-action": "block"}, {"x-amzn-waf-action": ""}],
+)
+def test_executor_keeps_generic_405_behaviour_without_waf_challenge(headers):
+    rejected = _response(405)
+    rejected.headers = headers
+    send = Mock(return_value=rejected)
+    recovery = Mock(return_value=False)
+    wait = Mock()
+
+    with pytest.raises(RuntimeError, match=r"HTTP 405\)") as raised:
+        _execute_get(send, recovery, wait)
+
+    assert not isinstance(raised.value, WafChallengeError)
+    recovery.assert_called_once_with(rejected, None)
+    send.assert_called_once()
+    wait.assert_not_called()
+
+
+def test_waf_challenge_action_requires_405():
+    for status_code in (403, 429):
+        response = _response(status_code)
+        response.headers = {"x-amzn-waf-action": "captcha"}
+        assert waf_challenge_action(response) is None
+    assert waf_challenge_action(None) is None
