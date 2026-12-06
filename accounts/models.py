@@ -35,6 +35,10 @@ class JpEnCredential:
     device_model: str = field(default="", repr=False)
     os_version: str = field(default="", repr=False)
     user_agent: str = field(default="", repr=False)
+    # x-platform the device fields above belong to, when the account service
+    # reports one. Leases from before the JP Android switch carry none; their
+    # device fields are the legacy iOS identity.
+    platform: str = field(default="", repr=False)
     # Credential ticket metadata from the registration JWT, when known.
     issued_at: datetime | None = None
     expires_at: datetime | None = None

@@ -11,7 +11,7 @@ from accounts import (
     JpEnCredential,
     TwKrCredential,
 )
-from accounts.registration import REGISTRATION_PAYLOAD
+from accounts.registration import REGISTRATION_PAYLOADS
 
 
 def test_registration_uses_minimal_transport_and_returns_typed_credential(monkeypatch):
@@ -30,8 +30,47 @@ def test_registration_uses_minimal_transport_and_returns_typed_credential(monkey
     assert credential.region is AccountRegion.JP
     assert credential.user_id == "123"
     transport.call_pjsk_api.assert_called_once_with(
-        "/user", "post", REGISTRATION_PAYLOAD
+        "/user", "post", REGISTRATION_PAYLOADS[AccountRegion.JP]
     )
+
+
+@pytest.mark.parametrize(
+    ("region", "expected_payload"),
+    [
+        (
+            AccountRegion.JP,
+            {
+                "platform": "Android",
+                "deviceModel": "Google Pixel 7 Pro",
+                "operatingSystem": "Android OS 14 / API-34",
+            },
+        ),
+        (
+            AccountRegion.EN,
+            {
+                "platform": "iOS",
+                "deviceModel": "iPad13,16",
+                "operatingSystem": "iPadOS 17.4",
+            },
+        ),
+    ],
+)
+def test_registration_sends_region_device_identity(
+    monkeypatch, region, expected_payload
+):
+    transport = Mock()
+    transport.call_pjsk_api.return_value = {
+        "credential": "encoded-secret",
+        "userRegistration": {"signature": "signature-secret"},
+    }
+    monkeypatch.setattr(
+        "accounts.registration.jwt.decode",
+        lambda credential, options: {"userId": 123},
+    )
+
+    AccountRegistrationAdapter(transport).register(region)
+
+    transport.call_pjsk_api.assert_called_once_with("/user", "post", expected_payload)
 
 
 def test_registration_raw_preserves_validated_legacy_response(monkeypatch):

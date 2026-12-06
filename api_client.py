@@ -74,6 +74,10 @@ logger = logging.getLogger(__name__)
 
 _SessionResult = TypeVar("_SessionResult")
 
+# Platform of a JP/EN lease that reports none: every account registered before
+# the account service started reporting a platform used the iOS identity.
+_LEGACY_LEASE_PLATFORM = "iOS"
+
 
 class AuthTransitionKind(StrEnum):
     """Phases of one hidden authentication transaction."""
@@ -774,6 +778,7 @@ class APIClient:
             device_model=fingerprint_field("deviceModel"),
             os_version=fingerprint_field("osVersion"),
             user_agent=fingerprint_field("userAgent"),
+            platform=fingerprint_field("platform"),
         )
 
     def _apply_jp_en_fingerprint_headers(self, credential: JpEnCredential) -> None:
@@ -781,19 +786,31 @@ class APIClient:
 
         Credentials without a fingerprint (legacy local accounts) are reset to
         the static per-region bootstrap headers so a previous lease's device
-        identity never outlives its credential; remotely provisioned accounts
-        are bound to the identity recorded at their registration.
+        identity never outlives its credential. Remotely provisioned accounts
+        keep their install IDs; their device model, OS and user agent are used
+        only when the lease's platform matches this client's static
+        ``x-platform``, so a request never pairs one platform's
+        ``x-platform``/``x-unity-version`` with another platform's device. A
+        lease without a platform predates the JP Android switch and carries
+        the legacy iOS identity.
         """
+        static = initial_api_headers[self.region]
         if credential.has_device_fingerprint:
             install_id = credential.install_id
             x_if = credential.x_if
             x_kc = credential.x_kc
-            device_model = credential.device_model
-            os_version = credential.os_version
-            user_agent = credential.user_agent
-            source = "lease"
+            lease_platform = credential.platform or _LEGACY_LEASE_PLATFORM
+            if lease_platform.casefold() == static["x-platform"].casefold():
+                device_model = credential.device_model
+                os_version = credential.os_version
+                user_agent = credential.user_agent
+                source = "lease"
+            else:
+                device_model = static["x-devicemodel"]
+                os_version = static["x-operatingsystem"]
+                user_agent = static["user-agent"]
+                source = "lease ids with static device"
         else:
-            static = initial_api_headers[self.region]
             install_id = static["x-install-id"]
             x_if = static["x-if"]
             x_kc = static["x-kc"]

@@ -64,6 +64,26 @@ def test_jp_en_credential_round_trips_fingerprint_through_account_info():
     }
 
 
+def test_jp_credential_platform_round_trips_through_account_info():
+    credential = JpEnCredential(
+        AccountRegion.JP,
+        "user",
+        "secret",
+        "signed",
+        install_id="lease-install",
+        x_if="lease-if",
+        x_kc="lease-kc",
+        device_model="lease-model",
+        os_version="lease-os",
+        user_agent="lease-agent",
+        platform="Android",
+    )
+
+    info = credential_to_account_info(credential)
+
+    assert info["platform"] == "Android"
+
+
 def test_registers_missing_account_atomically(tmp_path):
     register = Mock(
         return_value=JpEnCredential(

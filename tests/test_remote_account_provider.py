@@ -68,6 +68,7 @@ class FakeAccountService:
                             "device_model": f"{region}-model",
                             "os_version": f"{region}-os",
                             "user_agent": f"{region}-agent",
+                            **({"platform": "Android"} if region == "jp" else {}),
                             "issued_at": "2026-09-01T00:00:00+00:00",
                             "expires_at": "2099-01-01T00:00:00+00:00",
                         }
@@ -457,6 +458,7 @@ def test_jp_en_lease_carries_fingerprint_and_ticket_metadata():
     assert credential.device_model == "jp-model"
     assert credential.os_version == "jp-os"
     assert credential.user_agent == "jp-agent"
+    assert credential.platform == "Android"
     assert credential.issued_at == datetime(2026, 9, 1, tzinfo=UTC)
     assert credential.expires_at == datetime(2099, 1, 1, tzinfo=UTC)
     assert "jp-install" not in repr(credential)

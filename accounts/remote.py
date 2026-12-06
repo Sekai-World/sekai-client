@@ -206,6 +206,7 @@ class RemoteAccountProvider:
                 device_model=_optional_str(payload, "device_model"),
                 os_version=_optional_str(payload, "os_version"),
                 user_agent=_optional_str(payload, "user_agent"),
+                platform=_optional_str(payload, "platform"),
                 issued_at=_optional_timestamp(payload, "issued_at"),
                 expires_at=_optional_timestamp(payload, "expires_at"),
             )

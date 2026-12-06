@@ -80,7 +80,31 @@ def test_jp_headers_send_waf_token_placeholder_and_unissued_adjust_id(monkeypatc
     assert sent_headers["x-ai"] == "adjust-unissued"
     assert sent_headers["x-ma"] == ""
     assert sent_headers["x-ga"] == ""
-    assert sent_headers["x-platform"] == "iOS"
+
+
+def test_jp_headers_present_the_android_client():
+    headers = APIClient(region="jp").headers
+
+    assert headers["x-platform"] == "Android"
+    assert headers["x-devicemodel"] == "Google Pixel 7 Pro"
+    assert headers["x-operatingsystem"] == "Android OS 14 / API-34"
+    assert headers["x-unity-version"] == "2022.3.62f2"
+    assert headers["user-agent"] == (
+        "UnityPlayer/2022.3.62f2 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)"
+    )
+    assert "accept-language" not in headers
+    assert headers["accept-encoding"] == "deflate, gzip"
+
+
+def test_en_headers_keep_the_ios_client():
+    headers = APIClient(region="en").headers
+
+    assert headers["x-platform"] == "iOS"
+    assert headers["x-devicemodel"] == "iPad13,16"
+    assert headers["x-operatingsystem"] == "iPadOS 17.4"
+    assert headers["x-unity-version"] == "2020.3.32f1"
+    assert headers["accept-language"] == "zh-cn"
+    assert headers["accept-encoding"] == "gzip, deflate, br"
 
 
 def test_non_jp_headers_do_not_send_waf_token():
