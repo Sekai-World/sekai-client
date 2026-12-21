@@ -76,7 +76,8 @@ logger = logging.getLogger(__name__)
 _SessionResult = TypeVar("_SessionResult")
 
 # Platform of a JP/EN lease that reports none: every account registered before
-# the account service started reporting a platform used the iOS identity.
+# the account service started reporting a platform (the JP and EN Android
+# switches) used the iOS identity.
 _LEGACY_LEASE_PLATFORM = "iOS"
 
 
@@ -795,8 +796,8 @@ class APIClient:
         only when the lease's platform matches this client's static
         ``x-platform``, so a request never pairs one platform's
         ``x-platform``/``x-unity-version`` with another platform's device. A
-        lease without a platform predates the JP Android switch and carries
-        the legacy iOS identity.
+        lease without a platform predates the JP/EN Android switch and
+        carries the legacy iOS identity.
         """
         static = initial_api_headers[self.region]
         if credential.has_device_fingerprint:

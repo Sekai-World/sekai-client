@@ -48,9 +48,9 @@ def test_registration_uses_minimal_transport_and_returns_typed_credential(monkey
         (
             AccountRegion.EN,
             {
-                "platform": "iOS",
-                "deviceModel": "iPad13,16",
-                "operatingSystem": "iPadOS 17.4",
+                "platform": "Android",
+                "deviceModel": "Google Pixel 7 Pro",
+                "operatingSystem": "Android OS 14 / API-34",
             },
         ),
     ],

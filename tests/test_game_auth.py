@@ -261,11 +261,12 @@ def test_tw_reauthentication_uses_new_lease_device_id(monkeypatch):
     assert client.headers["device_id"] == "second-lease-device-id"
 
 
-def test_jp_en_auth_sets_fingerprint_headers_from_lease(monkeypatch):
+@pytest.mark.parametrize("region", ["jp", "en"])
+def test_jp_en_auth_sets_fingerprint_headers_from_lease(monkeypatch, region):
     """Verify _authenticate() sets all fingerprint headers from the lease for jp/en."""
     from api_client import APIClient
 
-    client = APIClient(region="jp")
+    client = APIClient(region=region)
     monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
     client.account_info = {
         "userId": "user",
@@ -298,14 +299,15 @@ def test_jp_en_auth_sets_fingerprint_headers_from_lease(monkeypatch):
     )
 
 
+@pytest.mark.parametrize("region", ["jp", "en"])
 @pytest.mark.parametrize("lease_platform", [None, "iOS"])
-def test_jp_auth_keeps_static_device_for_lease_from_another_platform(
-    monkeypatch, lease_platform
+def test_jp_en_auth_keeps_static_device_for_lease_from_another_platform(
+    monkeypatch, region, lease_platform
 ):
-    """A pre-Android (iOS) JP lease keeps its IDs but not its iOS device fields."""
+    """A pre-Android (iOS) JP/EN lease keeps its IDs but not its iOS device fields."""
     from api_client import APIClient
 
-    client = APIClient(region="jp")
+    client = APIClient(region=region)
     monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
     original_headers = dict(client.headers)
     client.account_info = {
@@ -337,39 +339,11 @@ def test_jp_auth_keeps_static_device_for_lease_from_another_platform(
     assert client.headers["user-agent"].startswith("UnityPlayer/2022.3.62f2 ")
 
 
-def test_en_auth_uses_lease_device_for_lease_without_platform(monkeypatch):
-    """EN still registers as iOS, so a lease without a platform keeps its device."""
+@pytest.mark.parametrize("region", ["jp", "en"])
+def test_jp_en_auth_without_lease_fingerprint_keeps_static_headers(monkeypatch, region):
     from api_client import APIClient
 
-    client = APIClient(region="en")
-    monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
-    client.account_info = {
-        "userId": "user",
-        "credential": "cred",
-        "signature": "sig",
-        "installId": "lease-install-id",
-        "xIf": "lease-if-id",
-        "xKc": "lease-kc-id",
-        "deviceModel": "lease-device-model",
-        "osVersion": "lease-os-version",
-        "userAgent": "lease-user-agent",
-    }
-    client.call_pjsk_api = Mock(
-        return_value=_valid_auth_response(suiteMasterSplitPath=["master/a"])
-    )
-
-    client._authenticate()
-
-    assert client.headers["x-platform"] == "iOS"
-    assert client.headers["x-devicemodel"] == "lease-device-model"
-    assert client.headers["x-operatingsystem"] == "lease-os-version"
-    assert client.headers["user-agent"] == "lease-user-agent"
-
-
-def test_jp_en_auth_without_lease_fingerprint_keeps_static_headers(monkeypatch):
-    from api_client import APIClient
-
-    client = APIClient(region="jp")
+    client = APIClient(region=region)
     monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
     original_headers = dict(client.headers)
     client.account_info = {"userId": "user", "credential": "cred", "signature": "sig"}
@@ -385,11 +359,14 @@ def test_jp_en_auth_without_lease_fingerprint_keeps_static_headers(monkeypatch):
     assert client.headers["user-agent"] == original_headers["user-agent"]
 
 
-def test_jp_en_auth_resets_fingerprint_headers_after_legacy_account(monkeypatch):
+@pytest.mark.parametrize("region", ["jp", "en"])
+def test_jp_en_auth_resets_fingerprint_headers_after_legacy_account(
+    monkeypatch, region
+):
     """A legacy credential must not reuse the previous lease's device identity."""
     from api_client import APIClient
 
-    client = APIClient(region="jp")
+    client = APIClient(region=region)
     monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
     original_headers = dict(client.headers)
     client.call_pjsk_api = Mock(
