@@ -62,7 +62,8 @@ initial_api_headers = {
         "x-operatingSystem": "iPadOS 17.4",
     },
     "en": {
-        "x-devicemodel": "iPad13,16",
+        # Android 6.2.0 client: Unity SystemInfo.deviceModel/operatingSystem.
+        "x-devicemodel": "Google Pixel 7 Pro",
         "x-app-hash": getenv("APP_HASH", EN_FALLBACK_VERSION_INFO["appHash"]),
         "x-app-version": getenv("APP_VER", EN_FALLBACK_VERSION_INFO["appVersion"]),
         "x-asset-version": getenv(
@@ -72,17 +73,20 @@ initial_api_headers = {
         "x-if": "AB5D5811-551F-4590-A671-093BEB2381E2",
         "x-install-id": "5715782a-f05a-4fda-a853-35b1184e4912",
         "x-kc": "0bdf6de1-0a00-43e3-a632-c1af30b9484a",
-        "x-operatingsystem": "iPadOS 17.4",
-        "x-platform": "iOS",
-        "x-unity-version": "2020.3.32f1",
+        "x-operatingsystem": "Android OS 14 / API-34",
+        "x-platform": "Android",
+        "x-unity-version": "2022.3.62f2",
+        # EN 6.2.0 has no Adjust ID sentinel and no AWS WAF token header.
         "x-ai": "",
         "x-ma": "",
         "x-ga": "",
-        "user-agent": "ProductName/84 CFNetwork/1494.0.7 Darwin/23.4.0",
+        # Unity's Android network stack; it sends no accept-language.
+        "user-agent": (
+            "UnityPlayer/2022.3.62f2 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)"
+        ),
         "content-type": "application/octet-stream",
         "accept": "application/octet-stream",
-        "accept-encoding": "gzip, deflate, br",
-        "accept-language": "zh-cn",
+        "accept-encoding": "deflate, gzip",
         # "content-type": 'application/octet-stream'
     },
     "kr": {

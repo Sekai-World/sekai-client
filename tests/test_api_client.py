@@ -82,8 +82,9 @@ def test_jp_headers_send_waf_token_placeholder_and_unissued_adjust_id(monkeypatc
     assert sent_headers["x-ga"] == ""
 
 
-def test_jp_headers_present_the_android_client():
-    headers = APIClient(region="jp").headers
+@pytest.mark.parametrize("region", ["jp", "en"])
+def test_jp_en_headers_present_the_android_client(region):
+    headers = APIClient(region=region).headers
 
     assert headers["x-platform"] == "Android"
     assert headers["x-devicemodel"] == "Google Pixel 7 Pro"
@@ -94,17 +95,6 @@ def test_jp_headers_present_the_android_client():
     )
     assert "accept-language" not in headers
     assert headers["accept-encoding"] == "deflate, gzip"
-
-
-def test_en_headers_keep_the_ios_client():
-    headers = APIClient(region="en").headers
-
-    assert headers["x-platform"] == "iOS"
-    assert headers["x-devicemodel"] == "iPad13,16"
-    assert headers["x-operatingsystem"] == "iPadOS 17.4"
-    assert headers["x-unity-version"] == "2020.3.32f1"
-    assert headers["accept-language"] == "zh-cn"
-    assert headers["accept-encoding"] == "gzip, deflate, br"
 
 
 def test_non_jp_headers_do_not_send_waf_token():
