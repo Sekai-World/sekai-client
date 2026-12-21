@@ -339,10 +339,11 @@ def test_jp_en_auth_keeps_static_device_for_lease_from_another_platform(
     assert client.headers["user-agent"].startswith("UnityPlayer/2022.3.62f2 ")
 
 
-def test_jp_en_auth_without_lease_fingerprint_keeps_static_headers(monkeypatch):
+@pytest.mark.parametrize("region", ["jp", "en"])
+def test_jp_en_auth_without_lease_fingerprint_keeps_static_headers(monkeypatch, region):
     from api_client import APIClient
 
-    client = APIClient(region="jp")
+    client = APIClient(region=region)
     monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
     original_headers = dict(client.headers)
     client.account_info = {"userId": "user", "credential": "cred", "signature": "sig"}
@@ -358,11 +359,14 @@ def test_jp_en_auth_without_lease_fingerprint_keeps_static_headers(monkeypatch):
     assert client.headers["user-agent"] == original_headers["user-agent"]
 
 
-def test_jp_en_auth_resets_fingerprint_headers_after_legacy_account(monkeypatch):
+@pytest.mark.parametrize("region", ["jp", "en"])
+def test_jp_en_auth_resets_fingerprint_headers_after_legacy_account(
+    monkeypatch, region
+):
     """A legacy credential must not reuse the previous lease's device identity."""
     from api_client import APIClient
 
-    client = APIClient(region="jp")
+    client = APIClient(region=region)
     monkeypatch.setattr(client, "_refresh_suite_version_headers", lambda: None)
     original_headers = dict(client.headers)
     client.call_pjsk_api = Mock(

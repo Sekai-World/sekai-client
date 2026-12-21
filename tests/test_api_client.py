@@ -97,6 +97,37 @@ def test_jp_en_headers_present_the_android_client(region):
     assert headers["accept-encoding"] == "deflate, gzip"
 
 
+def test_en_header_profile_is_the_android_client_without_jp_waf_headers():
+    """EN sends the JP Android header set minus the JP-only WAF token."""
+    expected_header_names = {
+        "accept",
+        "accept-encoding",
+        "content-type",
+        "user-agent",
+        "x-ai",
+        "x-app-hash",
+        "x-app-version",
+        "x-asset-version",
+        "x-data-version",
+        "x-devicemodel",
+        "x-ga",
+        "x-if",
+        "x-install-id",
+        "x-kc",
+        "x-ma",
+        "x-operatingsystem",
+        "x-platform",
+        "x-unity-version",
+    }
+    en_headers = APIClient(region="en").headers
+    jp_headers = APIClient(region="jp").headers
+
+    assert set(en_headers) == expected_header_names
+    assert set(jp_headers) - set(en_headers) == {"x-aws-waf-token"}
+    assert list(en_headers)[-3:] == list(jp_headers)[-3:]
+    assert en_headers["x-ai"] == ""
+
+
 def test_non_jp_headers_do_not_send_waf_token():
     for region in ("en", "tw", "kr"):
         assert "x-aws-waf-token" not in APIClient(region=region).headers

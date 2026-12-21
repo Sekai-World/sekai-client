@@ -84,10 +84,9 @@ initial_api_headers = {
         "user-agent": (
             "UnityPlayer/2022.3.62f2 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)"
         ),
-        "content-type": "application/octet-stream",
         "accept": "application/octet-stream",
         "accept-encoding": "deflate, gzip",
-        # "content-type": 'application/octet-stream'
+        "content-type": "application/octet-stream",
     },
     "kr": {
         "x-devicemodel": "iPad13,16",
