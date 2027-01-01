@@ -636,6 +636,12 @@ def fetch_simple_version_info() -> dict[str, Any]:
         raise RuntimeError(f"Invalid simple version info response: {error}") from error
 
 
+def _asset_hash_changed(candidate: dict[str, Any], published: dict[str, Any]) -> bool:
+    # Optional fields omitted by discovery are not instructions to clear a pin.
+    value = candidate.get("assetHash")
+    return value not in (None, "") and value != published.get("assetHash")
+
+
 def check_versions_simple() -> dict[str, Any]:
     """Return a candidate version check without advancing the published global.
 
@@ -657,6 +663,7 @@ def check_versions_simple() -> dict[str, Any]:
         or version_info.get("assetVersion") != curr_ver_info.get("assetVersion")
         or version_info.get("appVersion") != curr_ver_info.get("appVersion")
         or version_info.get("cdnVersion") != curr_ver_info.get("cdnVersion")
+        or _asset_hash_changed(curr_ver_info, version_info)
     )
 
     return {
@@ -2790,7 +2797,7 @@ def _candidate_differs_from_published(candidate: dict[str, Any]) -> bool:
         "cdnVersion"
     ) != version_info.get("cdnVersion"):
         return True
-    return False
+    return _asset_hash_changed(candidate, version_info)
 
 
 def _cycle_should_proceed(daily: bool) -> str | None:

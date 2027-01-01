@@ -618,7 +618,14 @@ class APIClient:
         result = deepcopy(candidate)
         current = self.version_info
         if result.get("appVersion") == current.get("appVersion"):
-            for key in ("dataVersion", "appHash", "assetHash", "multiPlayVersion"):
+            # One app release can span multiple independently hashed asset versions.
+            if (
+                result.get("assetVersion") == current.get("assetVersion")
+                and "assetHash" not in result
+                and "assetHash" in current
+            ):
+                result["assetHash"] = current["assetHash"]
+            for key in ("dataVersion", "appHash", "multiPlayVersion"):
                 if key not in result and key in current:
                     result[key] = deepcopy(current[key])
             if (
@@ -668,7 +675,10 @@ class APIClient:
                     "Cannot refresh master split context without an account"
                 )
             self.refresh_master_split_paths()
-            candidate = self._candidate_for_version_identity(candidate)
+            # Discard any defaults supplied by the pre-refresh session.
+            candidate = self._candidate_for_version_identity(
+                discovery["current_version_info"]
+            )
             if not self._candidate_matches_split_path_identity(candidate):
                 raise RuntimeError(
                     "Master split paths do not match the discovered version"
@@ -1202,6 +1212,8 @@ class APIClient:
                 self.headers["x-asset-version"],
             )
 
+        if curr_ver_info["assetVersion"] != self.version_info.get("assetVersion"):
+            self.version_info.pop("assetHash", None)
         for key in curr_ver_info:
             value = curr_ver_info[key]
             # Preserve an already-valid appHash. Upstream system data for JP/EN

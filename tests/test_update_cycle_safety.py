@@ -1649,6 +1649,62 @@ def test_cycle_should_proceed_ordinary_requires_new_version(monkeypatch):
     assert cu._cycle_should_proceed(daily=False) is None
 
 
+@pytest.mark.parametrize("previous", ["stale", None, "correct"])
+def test_asset_hash_correction_triggers_both_version_gates(monkeypatch, previous):
+    baseline = {"appVersion": "1", "dataVersion": "2", "assetVersion": "3"}
+    if previous is not None:
+        baseline["assetHash"] = previous
+    candidate = {**baseline, "assetHash": "correct"}
+    monkeypatch.setattr(cu, "version_info", baseline)
+    monkeypatch.setattr(cu, "fetch_simple_version_info", lambda: candidate)
+    expected = previous != "correct"
+    assert cu._candidate_differs_from_published(candidate) is expected
+    assert cu.check_versions_simple()["new_version"] is expected
+    assert cu.version_info.get("assetHash") == previous
+    candidate.pop("assetHash")
+    assert not cu._candidate_differs_from_published(candidate)
+    assert not cu.check_versions_simple()["new_version"]
+
+
+def test_hash_only_correction_survives_failed_generation_and_retry(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(
+        cu, "update_options", {"master": True, "i18n": False, "userInfo": False}
+    )
+    monkeypatch.setattr(cu, "check_update_simple_mode", False)
+    monkeypatch.setattr(cu, "pjsk_region", "jp")
+    repo = _init_repo(tmp_path, "master_repo")
+    monkeypatch.setattr(cu, "masterdb_diff_repo", repo)
+    monkeypatch.setattr(cu, "masterdb_diff_folder_path", repo.working_dir)
+    remote = _make_bare_remote(tmp_path)
+    repo.create_remote("origin", remote)
+    baseline = {
+        "appVersion": "6.4.1",
+        "appHash": "app",
+        "dataVersion": "1",
+        "assetVersion": "2",
+        "assetHash": "stale",
+    }
+    monkeypatch.setattr(cu, "version_info", baseline.copy())
+    _write_commit(repo, "versions.json", json.dumps(baseline), "seed")
+    repo.git.push("origin", "main")
+    snapshot = _snapshot_for_gate(new_version=False)
+    corrected = {**baseline, "assetHash": "fresh"}
+    snapshot["candidate_version_info"] = corrected
+    monkeypatch.setattr(cu.jsonrpc_client, "request", Mock(return_value=snapshot))
+    fetch = Mock(side_effect=[RuntimeError("transient"), {"cards": [{"id": 1}]}])
+    monkeypatch.setattr(cu, "_fetch_master_data_by_region", fetch)
+
+    assert cu._run_update_cycle_locked(daily=False) == "generation_failed"
+    assert _snap_version(repo) == cu.version_info == baseline
+    assert cu._run_update_cycle_locked(daily=False) == "ok"
+    assert _snap_version(repo) == cu.version_info == corrected
+    assert json.loads(git.Repo(remote).git.show("main:versions.json")) == corrected
+    assert cu._run_update_cycle_locked(daily=False) == "no_new_version"
+    assert fetch.call_count == 2
+
+
 def test_cycle_should_proceed_simple_uses_new_version(monkeypatch):
     """simple mode must use the simple-mode new-version check (no maintenance
     gate) and skip when there is no new version."""

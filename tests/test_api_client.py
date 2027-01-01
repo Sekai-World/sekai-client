@@ -369,6 +369,7 @@ def test_check_versions_returns_post_update_version_info_snapshot(region):
         "dataVersion": "1.0.0.1",
         "assetVersion": "1.0.0.1",
         "appHash": "old-hash",
+        "assetHash": "old-asset-hash",
     }
     client.fetch_system_data = Mock(
         return_value={
@@ -390,6 +391,7 @@ def test_check_versions_returns_post_update_version_info_snapshot(region):
     assert result["new_version"] is True
     assert result["version_info"] == client.version_info
     assert result["version_info"]["appVersion"] == "2.0.0"
+    assert "assetHash" not in result["version_info"]
     assert result["version_info"] is not client.version_info
 
 
@@ -511,7 +513,7 @@ def test_update_snapshot_reuses_matching_auth_split_context(region):
     identity = {
         key: candidate[key] for key in ("appVersion", "dataVersion", "assetVersion")
     }
-    client.version_info = {**candidate, "appHash": "valid-hash"}
+    client.version_info = {**candidate, "appHash": "valid-hash", "assetHash": "cached"}
     client.headers["x-app-version"] = "1.0"
     client.master_split_paths = ["suite/master/a", "suite/master/b"]
     client._master_split_paths_version_identity = identity
@@ -523,6 +525,7 @@ def test_update_snapshot_reuses_matching_auth_split_context(region):
     snapshot = client.update_snapshot()
 
     assert snapshot["candidate_version_info"]["dataVersion"] == "data-1"
+    assert snapshot["candidate_version_info"]["assetHash"] == "cached"
     assert snapshot["master_split_paths"] == ["suite/master/a", "suite/master/b"]
     assert snapshot["split_path_version_identity"] == identity
     assert snapshot["split_path_context_digest"] == client._split_path_context_digest()
@@ -530,6 +533,51 @@ def test_update_snapshot_reuses_matching_auth_split_context(region):
     client.refresh_master_split_paths.assert_not_called()
     snapshot["master_split_paths"].append("caller-mutation")
     assert "caller-mutation" not in client.master_split_paths
+
+
+@pytest.mark.parametrize("region", ["jp", "en"])
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("asset_version", ["asset-1", "asset-2"])
+def test_snapshot_asset_hash_after_same_app_refresh(region, explicit, asset_version):
+    client = APIClient(region=region)
+    client.account_info = {"userId": "user"}
+    client.headers["x-app-version"] = "1.0"
+    client.version_info = {
+        "appVersion": "1.0",
+        "dataVersion": "data-1",
+        "assetVersion": "asset-1",
+        "assetHash": "stale",
+    }
+    client.master_split_paths = ["old"]
+    client._master_split_paths_version_identity = client._auth_version_identity(
+        client.version_info
+    )
+    candidate = {
+        "appVersion": "1.0",
+        "appVersionStatus": "available",
+        "dataVersion": "data-2",
+        "assetVersion": asset_version,
+    }
+    if explicit:
+        candidate["assetHash"] = "system"
+    client.fetch_system_data = Mock(
+        return_value={"appVersions": [candidate], "maintenanceStatus": "available"}
+    )
+
+    def refresh():
+        client.version_info = {**candidate, "assetHash": "fresh"}
+        client.master_split_paths = ["new"]
+        client._master_split_paths_version_identity = client._auth_version_identity(
+            client.version_info
+        )
+
+    client.refresh_master_split_paths = Mock(side_effect=refresh)
+    result = client.update_snapshot()["candidate_version_info"]
+    assert result["assetVersion"] == asset_version
+    assert result["assetHash"] == ("system" if explicit else "fresh")
+    assert ("assetHash" in candidate) == explicit
+    client.refresh_master_split_paths.assert_called_once_with()
+    client.fetch_system_data.assert_called_once_with()
 
 
 def test_update_snapshot_conditionally_refreshes_mismatched_auth_context():
