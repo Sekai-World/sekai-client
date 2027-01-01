@@ -3,9 +3,8 @@
 These tests cover the execution contract for Phase 4.2 directly and
 unconditionally:
 
-  A. Scheduling: a single scheduler job; at 04:00 it runs exactly one cycle with
-     daily=True; at 04:30 daily=False; max_instances=1, coalesce=True, and a
-     bounded misfire_grace_time are set.
+  A. Scheduling covers a single job, staggered daily starts, daily retries,
+     max_instances=1, coalesce=True and a bounded misfire_grace_time.
   B. Locking: same-process re-entrancy skips; the in-process lock is released on
      exception; ``sorted_lock_paths`` normalizes (realpath) and dedups/sorts;
      cross-process same-path exclusivity and different-path concurrency; a
@@ -45,6 +44,7 @@ import json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import datetime
 from unittest.mock import Mock
 
@@ -67,12 +67,22 @@ from utils.update_transaction import (
 # --------------------------------------------------------------------------- #
 
 
+_test_repos = ExitStack()
+
+
+@pytest.fixture(autouse=True)
+def _close_test_repos():
+    """Close GitPython's persistent cat-file processes after each cycle test."""
+    with _test_repos:
+        yield
+
+
 def _make_bare_remote(tmp_path) -> str:
     from git import Repo
 
     remote_path = tmp_path / "remote.git"
-    repo = Repo.init(str(remote_path), bare=True)
-    assert repo.bare
+    with Repo.init(str(remote_path), bare=True) as repo:
+        assert repo.bare
     return str(remote_path)
 
 
@@ -81,7 +91,7 @@ def _init_repo(tmp_path, name: str, branch: str = "main") -> git.Repo:
 
     repo_path = tmp_path / name
     repo_path.mkdir(parents=True, exist_ok=True)
-    repo = Repo.init(str(repo_path))
+    repo = _test_repos.enter_context(Repo.init(str(repo_path)))
     with repo.config_writer() as cw:
         cw.set_value("user", "name", "test")
         cw.set_value("user", "email", "test@example.com")
@@ -328,15 +338,27 @@ def test_job_max_instances_coalesce_and_misfire():
     assert job.max_instances == 1
     assert job.coalesce is True
     assert job.misfire_grace_time == 300
-    # Fires at both minute 0 and minute 30 -> covers 04:00 and 04:30.
-    trigger_repr = str(job.trigger)
-    assert "minute='0,30'" in trigger_repr
-    assert "second='0'" in trigger_repr
+
+
+@pytest.mark.parametrize(
+    "region,offset", [("jp", 0), ("en", 2), ("kr", 4), ("tw", 6), ("cn", 8)]
+)
+def test_only_first_daily_poll_is_staggered(region, offset):
+    trigger = cu._update_trigger(region)
+    start = cu._TOKYO_TZ.localize(datetime(2026, 1, 1))
+    previous = None
+    for hour in range(24):
+        for minute in (0, 30):
+            expected = offset if (hour, minute) == (4, 0) else minute
+            previous = trigger.get_next_fire_time(previous, previous or start)
+            assert previous == start.replace(hour=hour, minute=expected)
+    assert trigger.get_next_fire_time(previous, previous) == start.replace(day=2)
 
 
 def test_scheduler_trigger_uses_asia_tokyo_timezone():
     job = cu.scheduler.get_jobs()[0]
-    assert str(job.trigger.timezone) in ("Asia/Tokyo", "Japan")
+    for trigger in job.trigger.triggers:
+        assert str(trigger.timezone) in ("Asia/Tokyo", "Japan")
     assert str(cu.scheduler.timezone) in ("Asia/Tokyo", "Japan")
 
 

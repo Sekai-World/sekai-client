@@ -172,6 +172,7 @@ def test_end_to_end_with_local_monitor_server(monkeypatch, capsys):
         code, _, _ = _run_real_push(monkeypatch, capsys, url)
     finally:
         server.shutdown()
+        server.server_close()
     assert code == 0
     assert seen
     assert seen[0].startswith("/api/push/tok?status=up")

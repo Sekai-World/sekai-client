@@ -46,6 +46,10 @@ with measured scheduler and upstream latency evidence.
 
 ## Regional check-update state
 
+The first daily poll starts at 04:00 Asia/Tokyo for JP, followed by EN, KR,
+TW and CN at two-minute intervals. The 04:30 retry and other half-hour polls
+stay on schedule. Startup and catch-up runs can still overlap across regions.
+
 Each `checkUpdate-*` process must set `SEKAI_REGION` to its supported region
 (`jp`, `en`, `tw`, `kr`, or `cn`). When several regional updater processes share
 one code worktree, keep their regional repositories, event-tracker outboxes,

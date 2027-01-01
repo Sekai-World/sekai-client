@@ -117,6 +117,28 @@ def _run_queued_job(item: QueuedJob) -> Any:
         reset_current_deadline(token)
 
 
+def _deliver_result(entry: QueueEntry) -> None:
+    """Scope the job, reply queue and payload to one delivery."""
+    job: Callable[[], Any]
+    if isinstance(entry, QueuedJob):
+        job = partial(_run_queued_job, entry)
+        response_queue = entry.response_queue
+    else:
+        job, response_queue = entry
+    try:
+        logger.debug("Working on %s", job)
+        res: Any = job()
+    except Exception as error:
+        res = error
+    except BaseException as error:
+        res = WorkerFailure(error)
+    try:
+        response_queue.put(res, timeout=1)
+    except queue.Full:
+        logger.warning("Dropping stale worker result because caller timed out")
+    logger.debug("Finished %s", job)
+
+
 def worker() -> None:
     """
     Background worker that processes jobs from the job queue.
@@ -130,30 +152,15 @@ def worker() -> None:
     """
     while True:
         entry = job_queue.get()
-        job: Callable[[], Any]
-        if isinstance(entry, QueuedJob):
-            job = partial(_run_queued_job, entry)
-            response_queue = entry.response_queue
-        else:
-            job, response_queue = entry
         try:
-            try:
-                logger.debug("Working on %s", job)
-                res: Any = job()
-            except Exception as error:
-                res = error
-            except BaseException as error:
-                res = WorkerFailure(error)
-            try:
-                response_queue.put(res, timeout=1)
-            except queue.Full:
-                logger.warning("Dropping stale worker result because caller timed out")
+            _deliver_result(entry)
         finally:
             if isinstance(entry, QueuedJob):
                 with _metrics_lock:
                     _metrics.completed_total += 1
+            # Drop the closure and any abandoned reply before blocking on get().
+            del entry
             job_queue.task_done()
-        logger.debug("Finished %s", job)
 
 
 def start_worker() -> None:

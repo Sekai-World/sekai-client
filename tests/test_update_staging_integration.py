@@ -26,6 +26,7 @@ Covered decisive scenarios:
 import json
 import os
 import subprocess
+from pathlib import Path
 
 import git
 import pytest
@@ -315,13 +316,13 @@ def _assert_prepared_target_rejected(
 ):
     _set_globals(monkeypatch, master_repo, i18n_repo)
     before_head = master_repo.head.commit.hexsha
-    before_index = open(master_repo.index.path, "rb").read()
-    before_journal = open(journal.journal_path, "rb").read()
+    before_index = Path(master_repo.index.path).read_bytes()
+    before_journal = Path(journal.journal_path).read_bytes()
     status = cu._run_update_cycle_locked(daily=True)
     assert status == "journal_invalid"
     assert master_repo.head.commit.hexsha == before_head
-    assert open(master_repo.index.path, "rb").read() == before_index
-    assert open(journal.journal_path, "rb").read() == before_journal
+    assert Path(master_repo.index.path).read_bytes() == before_index
+    assert Path(journal.journal_path).read_bytes() == before_journal
     if expected_worktree is not None:
         assert (
             open(
