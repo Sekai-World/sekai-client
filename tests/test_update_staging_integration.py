@@ -26,6 +26,8 @@ Covered decisive scenarios:
 import json
 import os
 import subprocess
+from contextlib import ExitStack
+from pathlib import Path
 
 import git
 import pytest
@@ -44,6 +46,16 @@ from utils.update_transaction import (
 )
 
 CANDIDATE = {"dataVersion": "100", "assetVersion": "100"}
+
+
+_test_repos = ExitStack()
+
+
+@pytest.fixture(autouse=True)
+def _close_test_repos():
+    """Close GitPython workers even when recovery tests retain tracebacks."""
+    with _test_repos:
+        yield
 
 
 def _make_bare_remote(tmp_path, name):
@@ -77,7 +89,9 @@ def _seed_remote(tmp_path, remote_url, filename, content, msg):
 
 
 def _clone_worker(tmp_path, name, remote_url):
-    worker = git.Repo.clone_from(remote_url, str(tmp_path / name))
+    worker = _test_repos.enter_context(
+        git.Repo.clone_from(remote_url, str(tmp_path / name))
+    )
     with worker.config_writer() as cw:
         cw.set_value("user", "name", "w")
         cw.set_value("user", "email", "w@example.com")
@@ -315,13 +329,13 @@ def _assert_prepared_target_rejected(
 ):
     _set_globals(monkeypatch, master_repo, i18n_repo)
     before_head = master_repo.head.commit.hexsha
-    before_index = open(master_repo.index.path, "rb").read()
-    before_journal = open(journal.journal_path, "rb").read()
+    before_index = Path(master_repo.index.path).read_bytes()
+    before_journal = Path(journal.journal_path).read_bytes()
     status = cu._run_update_cycle_locked(daily=True)
     assert status == "journal_invalid"
     assert master_repo.head.commit.hexsha == before_head
-    assert open(master_repo.index.path, "rb").read() == before_index
-    assert open(journal.journal_path, "rb").read() == before_journal
+    assert Path(master_repo.index.path).read_bytes() == before_index
+    assert Path(journal.journal_path).read_bytes() == before_journal
     if expected_worktree is not None:
         assert (
             open(

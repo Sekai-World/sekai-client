@@ -1,3 +1,5 @@
+import ctypes
+import gc
 import hashlib
 import logging
 import os
@@ -5,6 +7,7 @@ import posixpath
 import re
 import shutil
 import subprocess
+import sys
 import traceback
 from copy import deepcopy
 from datetime import datetime
@@ -17,6 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 import requests
 import ujson as json
 from apscheduler.schedulers.blocking import BlockingScheduler
+from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from git.repo import Repo
 from git.util import Actor
@@ -475,7 +479,7 @@ scheduler = BlockingScheduler(timezone=_TOKYO_TZ)
 
 
 def scheduled_update_job() -> None:
-    """Single scheduler entry, fired every 30 minutes in Asia/Tokyo.
+    """Single scheduler entry with a staggered daily start in Asia/Tokyo.
 
     Daily semantics are calendar-date based: once the Tokyo clock is at/after
     04:00, any half-hour callback may run a full daily cycle until that Tokyo
@@ -493,15 +497,23 @@ def scheduled_update_job() -> None:
     _run_update_cycle(daily=daily)
 
 
-# One half-hour entry under an explicit Asia/Tokyo trigger. After 04:00 Tokyo
-# time, late/coalesced callbacks still promote to daily until the date completes.
-# max_instances=1 + coalesce ensure a single in-flight run and de-duplicated
-# misfires.
-scheduled_trigger = CronTrigger(
-    minute="0,30",
-    second="0",
-    timezone=_TOKYO_TZ,
-)
+def _update_trigger(region: str) -> OrTrigger:
+    """Stagger the first daily poll without delaying the half-hour retry."""
+    offset = {"jp": 0, "en": 2, "kr": 4, "tw": 6, "cn": 8}.get(region, 0)
+    return OrTrigger(
+        [
+            CronTrigger(hour="0-3,5-23", minute="0,30", second=0, timezone=_TOKYO_TZ),
+            CronTrigger(
+                hour=_DAILY_DUE_HOUR,
+                minute=f"{offset},30",
+                second=0,
+                timezone=_TOKYO_TZ,
+            ),
+        ]
+    )
+
+
+scheduled_trigger = _update_trigger(pjsk_region)
 scheduler.add_job(
     scheduled_update_job,
     scheduled_trigger,
@@ -555,28 +567,21 @@ def get_splitted_master_data(
             raise RuntimeError("Update snapshot has no split-path context digest")
         expected_split_path_digest = digest
 
-    # download every split via the scoped, allowlisted RPC
-    master_data_raw = []
+    master_data: dict[str, Any] = {}
     for split_path in master_split_paths:
         logger.debug("[get_splitted_master_data] fetch split %s", split_path)
         params = [split_path]
         if expected_split_path_digest is not None:
             params.append(expected_split_path_digest)
-        master_data_raw.append(
+        master_data |= _require_dict_response(
             request_with_recovery(
                 jsonrpc_client,
                 "fetch_master_split",
                 params,
                 log_warning=logger.warning,
-            )
+            ),
+            "fetch master split",
         )
-
-    master_data: dict[str, Any] = {}
-    for idx, split_data_raw in enumerate(master_data_raw):
-        logger.debug(
-            f"[get_splitted_master_data] merging split {master_split_paths[idx]}"
-        )
-        master_data |= _require_dict_response(split_data_raw, "fetch master split")
 
     # Validate the merged master-data object/list shape before generation. A
     # corrupt split (scalar where a list/object is expected, or an i18n record
@@ -871,8 +876,9 @@ def refresh_version(
             positional_version,
         )
 
-    for key, value in master_data.items():
-        file_data = value
+    # Preserve publication order while releasing each table after both writers.
+    for key in list(master_data):
+        file_data = master_data.pop(key)
         logger.debug("[refresh_version] start writing master db %s.json", key)
         last_record_idx: int | None = None
 
@@ -905,6 +911,7 @@ def refresh_version(
                 f"[refresh_version] write i18n json file for {key}.json if necessary"
             )
             update_i18n_files(key, file_data)
+        del file_data
 
     logger.debug("[refresh_version] finished")
     return candidate
@@ -3271,6 +3278,20 @@ def _run_update_cycle_locked_body(  # noqa: C901
     return "ok"
 
 
+def _release_update_memory() -> None:
+    """Return idle heap pages after a full refresh on Linux with glibc."""
+    if sys.platform != "linux":
+        return
+    try:
+        trim = ctypes.CDLL(None).malloc_trim
+        trim.argtypes = [ctypes.c_size_t]
+        gc.collect()
+        trim(0)
+    except (AttributeError, OSError):
+        # Other C libraries may not export malloc_trim.
+        logger.debug("malloc_trim unavailable", exc_info=True)
+
+
 def _run_update_cycle(  # noqa: C901
     daily: bool,
     deadline: "Deadline | None" = None,
@@ -3342,6 +3363,8 @@ def _run_update_cycle(  # noqa: C901
                 logger.exception(
                     "[daily_due] failed to persist completion; daily remains due"
                 )
+        if status == "ok":
+            _release_update_memory()
         return status
     finally:
         _CYCLE_CANDIDATE = None
@@ -3409,10 +3432,7 @@ def bootstrap():
     status = _run_update_cycle(daily=True)
     logger.info("[bootstrap] initial cycle status: %s", status)
 
-    logger.info(
-        "[bootstrap] Finished, will look for new PJSK game data version at "
-        "every 0/30 minutes of the hours"
-    )
+    logger.info("[bootstrap] Update schedule (Asia/Tokyo): %s", scheduled_trigger)
     scheduler.start()
 
 
@@ -3441,10 +3461,7 @@ def bootstrap_simple():
     status = _run_update_cycle(daily=True)
     logger.info("[bootstrap] initial simple-mode cycle status: %s", status)
 
-    logger.info(
-        "[bootstrap] Finished, will look for new PJSK game data version at "
-        "every 0/30 minutes of the hours"
-    )
+    logger.info("[bootstrap] Update schedule (Asia/Tokyo): %s", scheduled_trigger)
     scheduler.start()
 
 

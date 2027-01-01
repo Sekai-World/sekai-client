@@ -1,6 +1,7 @@
 """Unit tests for checkUpdate behavior."""
 
 import json
+import weakref
 from unittest.mock import Mock, call
 
 import pytest
@@ -23,6 +24,72 @@ def test_generate_and_publish_requires_cycle_candidate_before_staging(monkeypatc
 
     new_transaction_id.assert_not_called()
     clear_staging.assert_not_called()
+
+
+@pytest.mark.parametrize("status", ["ok", "no_new_version", "generation_failed"])
+def test_trim_only_after_successful_refresh(monkeypatch, status):
+    release = Mock()
+    monkeypatch.setattr(check_update, "_release_update_memory", release)
+    monkeypatch.setattr(check_update, "_cycle_lock_paths", lambda: [])
+    monkeypatch.setattr(
+        check_update, "_run_with_authoritative_locks", Mock(return_value=status)
+    )
+    assert check_update._run_update_cycle(daily=False) == status
+    assert release.call_count == int(status == "ok")
+
+
+def test_collect_before_linux_trim(monkeypatch):
+    calls = Mock()
+    monkeypatch.setattr(check_update, "sys", Mock(platform="linux"))
+    monkeypatch.setattr(check_update, "gc", calls)
+    monkeypatch.setattr(check_update.ctypes, "CDLL", lambda _: calls)
+    check_update._release_update_memory()
+    assert calls.mock_calls == [call.collect(), call.malloc_trim(0)]
+
+
+def test_trim_optional_on_other_libcs(monkeypatch):
+    monkeypatch.setattr(check_update, "sys", Mock(platform="linux"))
+    monkeypatch.setattr(check_update.ctypes, "CDLL", lambda _: object())
+    check_update._release_update_memory()
+
+
+def test_refresh_releases_each_table_after_i18n(monkeypatch, tmp_path):
+    class Table(list):
+        pass
+
+    seen = []
+    first = None
+
+    def fetch(*args):
+        nonlocal first
+        records = Table([{"id": 1}])
+        first = weakref.ref(records)
+        return {"first": records, "second": [{"id": 2}]}
+
+    def write(name, data):
+        if name == "second.json":
+            assert first() is None
+        seen.append(name)
+
+    def translate(key, data):
+        if key == "first":
+            assert first() is data
+        seen.append(key)
+
+    monkeypatch.setattr(check_update, "pjsk_region", "jp")
+    monkeypatch.setattr(check_update, "masterdb_diff_folder_path", str(tmp_path))
+    monkeypatch.setitem(check_update.update_options, "i18n", True)
+    monkeypatch.setattr(check_update, "_fetch_master_data_by_region", fetch)
+    monkeypatch.setattr(check_update, "_write_master_file", write)
+    monkeypatch.setattr(check_update, "update_i18n_files", translate)
+    candidate = {
+        "appVersion": "1.0.0",
+        "assetVersion": "1",
+        "dataVersion": "1",
+        "appHash": "test",
+    }
+    assert check_update.refresh_version(candidate) == candidate
+    assert seen == ["versions.json", "first.json", "first", "second.json", "second"]
 
 
 def test_merge_existing_file_data_replaces_matching_ids(tmp_path):
@@ -240,13 +307,18 @@ def test_get_splitted_master_data_uses_fetch_master_split(monkeypatch):
             self.calls.append((method, params))
             if method == "master_split_paths":
                 return ["suite/master/a", "suite/master/b"]
-            return {"cards": [{"id": 1}], "events": [{"id": 2}]}
+            if params == ["suite/master/a"]:
+                return {"cards": [{"id": 1}], "events": [{"id": 2}]}
+            return {"cards": [{"id": 3}]}
 
     fake = FakeClient()
     monkeypatch.setattr(cu, "jsonrpc_client", fake)
     monkeypatch.setattr(cu, "pjsk_region", "jp")
 
-    cu.get_splitted_master_data()
+    assert cu.get_splitted_master_data() == {
+        "cards": [{"id": 3}],
+        "events": [{"id": 2}],
+    }
 
     assert ("master_split_paths", None) in fake.calls
     assert all(

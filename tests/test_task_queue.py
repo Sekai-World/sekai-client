@@ -5,6 +5,8 @@ Tests job enqueueing, worker execution, and timeout handling.
 """
 
 import queue
+import weakref
+from time import monotonic
 from unittest.mock import Mock
 
 import pytest
@@ -47,6 +49,30 @@ class TestTaskQueue:
             assert result == "success"
         except queue.Empty:
             pytest.fail("Worker didn't process job")
+
+    def test_idle_worker_releases_job_and_result(self):
+        from utils.task_queue import job_queue
+
+        class Payload:
+            pass
+
+        def submit():
+            replies = queue.Queue(maxsize=1)
+
+            def job():
+                return Payload()
+
+            job_queue.put(
+                QueuedJob(job, replies, Deadline.after(5), monotonic()), timeout=1
+            )
+            result = replies.get(timeout=2)
+            job_queue.join()
+            return weakref.ref(result), weakref.ref(job), weakref.ref(replies)
+
+        result, job, replies = submit()
+        assert result() is None
+        assert job() is None
+        assert replies() is None
 
     def test_worker_handles_exceptions(self):
         """Test worker returns exceptions instead of raising."""

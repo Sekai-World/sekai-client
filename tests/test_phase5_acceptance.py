@@ -634,7 +634,8 @@ def test_http_get_refuses_redirects():
         assert phase5.http_get(base + "/health/live", 5.0)[0] == 200
         with pytest.raises(phase5.urllib.error.HTTPError) as excinfo:
             phase5.http_get(base + "/redirect", 5.0)
-        assert excinfo.value.code == 302
+        with excinfo.value:
+            assert excinfo.value.code == 302
     finally:
         server.shutdown()
         server.server_close()
@@ -994,10 +995,12 @@ def test_http_get_returns_503_body_but_still_raises_for_other_errors():
         code, body = phase5.http_get(base + "/ready", 5.0)
         assert code == 503
         assert len(body) == 64 * 1024  # body read is capped
-        with pytest.raises(phase5.urllib.error.HTTPError):
+        with pytest.raises(phase5.urllib.error.HTTPError) as excinfo:
             phase5.http_get(base + "/other", 5.0)
+        excinfo.value.close()
     finally:
         server.shutdown()
+        server.server_close()
 
 
 # --- restart visibility (stable) ---------------------------------------------
