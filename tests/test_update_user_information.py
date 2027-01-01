@@ -1,7 +1,7 @@
 """Tests for the version-independent user information updater."""
 
 import logging
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -88,12 +88,24 @@ def _commit_files(repo: Repo, files: dict[str, str], author: Actor) -> str:
     return repo.head.commit.hexsha
 
 
+@pytest.fixture
+def repo_handles(monkeypatch):
+    """Close handles owned by the test and by failed updater calls."""
+    with ExitStack() as handles:
+        monkeypatch.setattr(
+            updater, "Repo", lambda path: handles.enter_context(Repo(path))
+        )
+        yield handles
+
+
 def _repo_with_ahead_commits(
-    tmp_path, ahead: list[tuple[Actor, dict[str, str]]]
+    repo_handles, tmp_path, ahead: list[tuple[Actor, dict[str, str]]]
 ) -> tuple[Repo, Repo]:
     """Return (bare remote, local repo) where the local repo is ahead by ``ahead``."""
-    remote = Repo.init(str(tmp_path / "remote.git"), bare=True)
-    repo = Repo.init(str(tmp_path / "master-db-diff"))
+    remote = repo_handles.enter_context(
+        Repo.init(str(tmp_path / "remote.git"), bare=True)
+    )
+    repo = repo_handles.enter_context(Repo.init(str(tmp_path / "master-db-diff")))
     with repo.config_writer() as cw:
         cw.set_value("user", "name", "test")
         cw.set_value("user", "email", "test@example.com")
@@ -128,9 +140,11 @@ def _stub_cycle(monkeypatch, repo: Repo) -> Mock:
     return save_info_mock
 
 
-def test_run_once_pushes_retained_updater_commit_then_continues(monkeypatch, tmp_path):
+def test_run_once_pushes_retained_updater_commit_then_continues(
+    monkeypatch, tmp_path, repo_handles
+):
     remote, repo = _repo_with_ahead_commits(
-        tmp_path, [(_UPDATER, {"userInformations.json": "retained"})]
+        repo_handles, tmp_path, [(_UPDATER, {"userInformations.json": "retained"})]
     )
     retained_sha = repo.head.commit.hexsha
     _stub_cycle(monkeypatch, repo)
@@ -156,9 +170,9 @@ def test_run_once_pushes_retained_updater_commit_then_continues(monkeypatch, tmp
     ids=["other_author", "other_file", "mixed_history"],
 )
 def test_run_once_never_pushes_ahead_commits_not_owned_by_updater(
-    monkeypatch, tmp_path, ahead
+    monkeypatch, tmp_path, ahead, repo_handles
 ):
-    remote, repo = _repo_with_ahead_commits(tmp_path, ahead)
+    remote, repo = _repo_with_ahead_commits(repo_handles, tmp_path, ahead)
     remote_sha = remote.commit("main").hexsha
     local_sha = repo.head.commit.hexsha
     save_info = _stub_cycle(monkeypatch, repo)
@@ -174,9 +188,11 @@ def test_run_once_never_pushes_ahead_commits_not_owned_by_updater(
     assert repo.head.commit.hexsha == local_sha
 
 
-def test_run_once_raises_when_retained_commit_push_fails(monkeypatch, tmp_path, caplog):
+def test_run_once_raises_when_retained_commit_push_fails(
+    monkeypatch, tmp_path, caplog, repo_handles
+):
     remote, repo = _repo_with_ahead_commits(
-        tmp_path, [(_UPDATER, {"userInformations.json": "retained"})]
+        repo_handles, tmp_path, [(_UPDATER, {"userInformations.json": "retained"})]
     )
     remote_sha = remote.commit("main").hexsha
     retained_sha = repo.head.commit.hexsha

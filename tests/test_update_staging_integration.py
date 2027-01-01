@@ -26,6 +26,7 @@ Covered decisive scenarios:
 import json
 import os
 import subprocess
+from contextlib import ExitStack
 from pathlib import Path
 
 import git
@@ -45,6 +46,16 @@ from utils.update_transaction import (
 )
 
 CANDIDATE = {"dataVersion": "100", "assetVersion": "100"}
+
+
+_test_repos = ExitStack()
+
+
+@pytest.fixture(autouse=True)
+def _close_test_repos():
+    """Close GitPython workers even when recovery tests retain tracebacks."""
+    with _test_repos:
+        yield
 
 
 def _make_bare_remote(tmp_path, name):
@@ -78,7 +89,9 @@ def _seed_remote(tmp_path, remote_url, filename, content, msg):
 
 
 def _clone_worker(tmp_path, name, remote_url):
-    worker = git.Repo.clone_from(remote_url, str(tmp_path / name))
+    worker = _test_repos.enter_context(
+        git.Repo.clone_from(remote_url, str(tmp_path / name))
+    )
     with worker.config_writer() as cw:
         cw.set_value("user", "name", "w")
         cw.set_value("user", "email", "w@example.com")
